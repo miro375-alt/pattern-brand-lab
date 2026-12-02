@@ -1,10 +1,17 @@
-const C='pbl-v11-entry-review';
+const C='pbl-v13-stable-doc-cache';
 self.addEventListener('install',()=>self.skipWaiting());
 self.addEventListener('activate',e=>e.waitUntil(caches.keys().then(ks=>Promise.all(ks.filter(k=>k!==C).map(k=>caches.delete(k)))).then(()=>self.clients.claim())));
 self.addEventListener('fetch',e=>{
   const u=new URL(e.request.url);if(e.request.method!=='GET'||u.origin!==location.origin)return;
+  // 원격 상태와 작업 응답은 HTTP/SW 캐시로 대체하면 안 된다. 실패는 앱의 기기 복구 경로가 처리한다.
+  if(u.pathname==='/api'||u.pathname.startsWith('/api/'))return;
   e.respondWith(caches.open(C).then(async cache=>{
-    if(u.pathname.includes('/docs/')||u.pathname.endsWith('/manifest.json')){try{const r=await fetch(e.request);if(r.ok)cache.put(e.request,r.clone());return r;}catch{return(await cache.match(e.request))??Response.error();}}
+    if(u.pathname.includes('/docs/')||u.pathname.endsWith('/manifest.json')){
+      // 피드 갱신용 t 값만 제거한다. 다른 판(ref)·검색 조건은 서로 섞지 않는다.
+      const key=new URL(u);key.searchParams.delete('t');
+      try{const r=await fetch(e.request);if(r.ok)e.waitUntil(cache.put(key.href,r.clone()).catch(()=>{}));return r;}
+      catch{return(await cache.match(key.href))??Response.error();}
+    }
     const cached=await cache.match(e.request),net=fetch(e.request).then(r=>{if(r.ok)cache.put(e.request,r.clone());return r;}).catch(()=>cached);
     return cached||net;
   }));
